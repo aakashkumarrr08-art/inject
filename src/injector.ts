@@ -69,11 +69,27 @@ export async function createInjector(
 			const emit = (type: number, code: number, value: number) => {
 				device.emit(type, code, value).sync()
 			}
+			// Linux kernel filters EV_ABS events matching the axis's current absinfo.value (initialized to 0).
+			let lastAbsX = 0
+			let lastAbsY = 0
+			const emitAbsAxis = (code: number, value: number, lastValue: number) => {
+				if (value === lastValue) {
+					device.emit(native.EV_ABS, code, value > 0 ? value - 1 : value + 1)
+				}
+				device.emit(native.EV_ABS, code, value)
+			}
+			const emitAbsolute = (x: number, y: number) => {
+				emitAbsAxis(0, x, lastAbsX)
+				emitAbsAxis(1, y, lastAbsY)
+			}
 			return {
 				injectMouseAbsolute(x, y) {
 					assertCoordinate(x, "x")
 					assertCoordinate(y, "y")
-					device.emit(native.EV_ABS, 0, x).emit(native.EV_ABS, 1, y).sync()
+					emitAbsolute(x, y)
+					device.sync()
+					lastAbsX = x
+					lastAbsY = y
 				},
 				injectMouseButton(button, down, x = 32767, y = 32767) {
 					assertCoordinate(x, "x")
@@ -82,11 +98,10 @@ export async function createInjector(
 					if (code === undefined) {
 						throw new Error(`Unsupported mouse button: ${button}`)
 					}
-					device
-						.emit(native.EV_ABS, 0, x)
-						.emit(native.EV_ABS, 1, y)
-						.emit(native.EV_KEY, code, down ? 1 : 0)
-						.sync()
+					emitAbsolute(x, y)
+					device.emit(native.EV_KEY, code, down ? 1 : 0).sync()
+					lastAbsX = x
+					lastAbsY = y
 				},
 				injectMouseWheel(deltaY, deltaX = 0) {
 					assertWheelDelta(deltaY)
